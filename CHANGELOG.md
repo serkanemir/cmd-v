@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- README: section links, a command reference table covering every command and alias, a "How it works" section with the poll interval, accepted formats, size limit, and file naming, and a Troubleshooting section covering `cmd-v doctor` output, log locations, log messages, Gatekeeper quarantine, and `PATH`.
+- README: a documentation index that links every doc in the repository.
+- README and docs: log file locations for source and Homebrew installs.
+- README: how to remove the cache and logs after uninstalling.
+
+### Fixed
+
+- Docs: state the actual cache retention (24 hours, at most 25 files, pruned on each conversion) instead of "keeps the current prepared image" in the README and "a small number" in `SECURITY.md`.
+- Docs: note that uninstalling does not delete the cache, in `PRIVACY.md`, `SECURITY.md`, and `docs/THREAT_MODEL.md`.
+
 ## [0.1.2] - 2026-05-14
 
 ### Changed

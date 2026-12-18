@@ -35,7 +35,7 @@ Generated PNG files are stored in:
 ~/Library/Caches/cmd-v/ClipboardImages
 ```
 
-The cache exists so Finder can paste a real file. Old files are pruned automatically, and cmd-v keeps only a small number of recent generated images.
+The cache exists so Finder can paste a real file. After each conversion, cmd-v deletes generated PNGs older than 24 hours and keeps at most 25. Pruning only runs on conversion, and uninstalling does not delete the cache.
 
 Cache permissions:
 

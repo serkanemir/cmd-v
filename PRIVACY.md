@@ -17,4 +17,12 @@ When the clipboard contains an image, cmd-v writes a generated PNG to:
 ~/Library/Caches/cmd-v/ClipboardImages
 ```
 
-That file exists so Finder can paste it with `Cmd+V`. Old generated files are pruned automatically.
+That file exists so Finder can paste it with `Cmd+V`.
+
+Each time cmd-v prepares a new image, it deletes generated files older than 24 hours and keeps at most 25. Because this only happens when a new image is prepared, older files can remain if you stop copying images. Uninstalling cmd-v does not delete the cache.
+
+To delete the cache at any time:
+
+```bash
+rm -rf ~/Library/Caches/cmd-v/ClipboardImages
+```
