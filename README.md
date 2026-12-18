@@ -14,6 +14,8 @@ Status: public alpha.
 
 ![cmd-v demo](docs/media/demo.gif)
 
+**[Install](#install) · [Use](#use) · [How it works](#how-it-works) · [Commands](#commands) · [Compatibility](#compatibility) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Docs](#documentation)**
+
 ## Why
 
 macOS can copy screenshots directly to the clipboard, but Finder does not paste raw image clipboard data as a new file. cmd-v fills only that gap.
@@ -36,31 +38,23 @@ cd cmd-v
 ./scripts/install.sh
 ```
 
-The Homebrew install runs `cmd-v` as a per-user service. The source install copies `cmd-v` to `~/.local/bin/cmd-v` and starts a per-user LaunchAgent. It does not write into Homebrew-owned directories.
+Both run cmd-v as a per-user background service. The source install does not write into Homebrew-owned directories.
 
-Check it:
+|                    | Homebrew                                         | Source                                        |
+| ------------------ | ------------------------------------------------ | --------------------------------------------- |
+| Binary             | `$(brew --prefix)/bin/cmd-v`                     | `~/.local/bin/cmd-v`                          |
+| Build              | Prebuilt universal binary, no Xcode needed       | Built locally, needs Swift 6 / Xcode 16+      |
+| Service managed by | `brew services`                                  | `cmd-v start` / `stop` / `restart`            |
+| LaunchAgent label  | `io.github.serkanemir.cmdv`                      | `io.github.serkanemir.cmdv`                   |
+| Logs               | `$(brew --prefix)/var/log/cmd-v.{out,err}.log`   | `~/Library/Logs/cmd-v/cmd-v.{out,err}.log`    |
+
+Check that it is running:
 
 ```bash
 cmd-v status
 ```
 
-If `~/.local/bin` is not in your shell `PATH`, source installs can be checked with:
-
-```bash
-~/.local/bin/cmd-v status
-```
-
-## Compatibility
-
-- Deployment target: macOS 12 Monterey.
-- Homebrew install: uses a prebuilt universal macOS binary and does not require local Xcode.
-- Source build requirement: Swift 6 / Xcode 16 or newer.
-- Manually tested on macOS 26.4.1 with Apple Swift 6.3.1.
-- CI builds and tests on GitHub Actions `macos-15`.
-- Other macOS versions have not been manually verified yet. Patches welcome.
-- Architecture: builds natively from source for the user's Mac architecture.
-
-Homebrew installs a prebuilt unsigned universal macOS binary from GitHub Releases. Source installs build locally from source.
+`cmd-v status` works for both install types, because both use the same LaunchAgent label. If `~/.local/bin` is not in your shell `PATH`, run source installs as `~/.local/bin/cmd-v status`.
 
 ## Use
 
@@ -68,69 +62,76 @@ Homebrew installs a prebuilt unsigned universal macOS binary from GitHub Release
 2. Open Finder.
 3. Press `Cmd+V`.
 
-The pasted file is created from a cached PNG representation of the clipboard image.
+The pasted file is created from a cached PNG representation of the clipboard image, and is named after the moment it was prepared, for example `cmd-v 2026-05-14 at 14.03.22.png`.
 
-This flow has been tested with a local Finder folder and `Cmd+V`.
+Copied web images work the same way. Copying an existing file in Finder is left untouched.
 
-## Manage
+## How it works
 
-For Homebrew installs:
+1. cmd-v checks the pasteboard change count every 0.65 seconds. It does not install a keyboard hook, event tap, or Finder extension.
+2. When the clipboard changes, it skips anything that is not an image, and anything that already contains a file reference.
+3. It encodes the image as PNG and writes it to a private cache directory.
+4. If the clipboard changed again in the meantime, it deletes that PNG and leaves the newer clipboard alone.
+5. Otherwise it rewrites the clipboard with the image data plus a file reference to the PNG. Finder pastes that file reference as a real file.
 
-```bash
-brew services start cmd-v
-brew services stop cmd-v
-brew services restart cmd-v
-brew services info cmd-v
-brew uninstall cmd-v
-```
+| Behavior                  | Value                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------- |
+| Poll interval             | 0.65 s                                                                                        |
+| Accepted clipboard images | PNG, TIFF, JPEG, HEIC, GIF, and anything else AppKit can read as an image                     |
+| Output format             | PNG                                                                                           |
+| Size limit                | 100 MB after PNG encoding. Larger images are rejected and logged.                              |
+| File name                 | `cmd-v YYYY-MM-DD at HH.MM.SS.png`, local time. A ` 2`, ` 3`, … suffix is added on collision. |
+| Skipped                   | Non-image clipboard contents, and clipboards that already hold a file reference               |
+| Clipboard afterwards      | PNG and TIFF image data, plus the file reference. Other source metadata is dropped.            |
 
-For source installs:
+The rewritten clipboard item is also marked with `org.nspasteboard.AutoGeneratedType`, so clipboard managers that follow the [nspasteboard.org](http://nspasteboard.org) conventions can tell it was generated rather than copied by you.
 
-```bash
-cmd-v status
-cmd-v stop
-cmd-v start
-cmd-v restart
-cmd-v doctor
-cmd-v uninstall
-```
+For the full step-by-step flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-`cmd-v uninstall` only removes source installs from `~/.local/bin/cmd-v`. If you installed with Homebrew, use `brew services stop cmd-v` and `brew uninstall cmd-v` so Homebrew can remove the files it owns.
+## Commands
 
-For development:
+| Command                                 | What it does                                                                                  | On a Homebrew install          |
+| --------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------ |
+| `cmd-v status`                          | Print the `launchctl` status of the background service                                        | Works                          |
+| `cmd-v doctor`                          | Print version, paths, and what the clipboard currently holds. See [Troubleshooting](#troubleshooting). | Works                  |
+| `cmd-v convert` (alias `cmd-v once`)    | Convert the current clipboard image right now, without waiting for the background service     | Works                          |
+| `cmd-v run`                             | Run the clipboard monitor in the foreground. Stop it with `Ctrl+C`.                           | Works                          |
+| `cmd-v start`                           | Start the background service                                                                  | Use `brew services start cmd-v`   |
+| `cmd-v stop`                            | Stop the background service                                                                   | Use `brew services stop cmd-v`    |
+| `cmd-v restart`                         | Restart the background service                                                                | Use `brew services restart cmd-v` |
+| `cmd-v install`                         | Copy the binary to `~/.local/bin/cmd-v`, register the LaunchAgent, and start it               | Not needed                     |
+| `cmd-v uninstall`                       | Stop and remove the source install's LaunchAgent and binary                                   | Use `brew uninstall cmd-v`     |
+| `cmd-v version` (or `--version`)        | Print the version                                                                             | Works                          |
+| `cmd-v help` (or `-h`, `--help`)        | Print usage                                                                                   | Works                          |
 
-```bash
-swift run cmd-v run
-swift run cmd-v convert
-swift test
-```
+On Homebrew installs, let `brew services` start and stop the service so that Homebrew keeps track of its state. `brew services info cmd-v` shows what Homebrew thinks is running.
+
+## Compatibility
+
+|                       |                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------- |
+| Minimum macOS         | 12 Monterey (deployment target)                                                   |
+| Manually tested       | macOS 26.4.1 with Apple Swift 6.3.1                                               |
+| CI                    | GitHub Actions `macos-15`: build, strict concurrency build, tests, release build  |
+| Homebrew binary       | Prebuilt, unsigned, universal (Apple silicon and Intel). No Xcode needed.         |
+| Source build          | Swift 6 / Xcode 16 or newer. Builds natively for your Mac's architecture.         |
+| Other macOS versions  | Not manually verified yet. Reports and patches welcome.                           |
 
 ## Privacy
 
-cmd-v is intentionally narrow:
+cmd-v is intentionally narrow.
 
-- No clipboard history
-- No telemetry
-- No network calls
-- No accounts
-- No cloud sync
-- No App Store dependency
-- No keyboard hook
-- No Accessibility permission
-- No Finder automation
+| cmd-v does                                                         | cmd-v does not                                              |
+| ------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Watch the pasteboard change count locally                          | Keep a clipboard history                                    |
+| Write the current clipboard image to a private cache as PNG        | Make network calls, send telemetry, or use cloud sync       |
+| Rewrite the clipboard with normalized image data and a file reference | Preserve source HTML, source URLs, or app-private pasteboard types |
+| Run as a per-user LaunchAgent, not as root                         | Need Accessibility permission, a keyboard hook, or Finder automation |
+|                                                                    | Need an account or the App Store                            |
 
-It watches the pasteboard change count locally and only acts when the current clipboard contains image data and no existing file reference.
+It only acts when the current clipboard contains image data and no existing file reference.
 
-To avoid copying unrelated clipboard metadata, cmd-v rewrites the pasteboard with a normalized image item and the generated file reference. It does not preserve source HTML, source URLs, or arbitrary app-private pasteboard types.
-
-See also:
-
-- `PRIVACY.md`
-- `SECURITY.md`
-- `docs/THREAT_MODEL.md`
-- `docs/SECURITY_REVIEW.md`
-
-## Cache
+### What stays on disk
 
 Prepared images are stored in:
 
@@ -138,14 +139,106 @@ Prepared images are stored in:
 ~/Library/Caches/cmd-v/ClipboardImages
 ```
 
-The helper keeps the current prepared image and prunes older cached PNGs. This is needed because Finder pastes from a real file reference.
+Finder pastes from a real file, so the image has to exist on disk. The cache is locked down:
 
-Cache permissions are locked down:
+| Item                 | Rule                                                                |
+| -------------------- | ------------------------------------------------------------------- |
+| Directory            | `0700`                                                              |
+| Generated PNG files  | `0600`                                                              |
+| Age                  | PNGs older than 24 hours are deleted, except the current one        |
+| Count                | At most 25 PNGs are kept: the current one plus the 24 most recent   |
+| Size                 | Images larger than 100 MB are rejected instead of written           |
 
-- Directory: `0700`
-- Generated PNG files: `0600`
+Pruning runs each time cmd-v prepares a new image. If no new image is copied, older files stay until the next one is. To clear the cache right away:
 
-Images larger than 100 MB are rejected instead of being written to disk.
+```bash
+rm -rf ~/Library/Caches/cmd-v/ClipboardImages
+```
+
+After clearing it, copy the image again before pasting, because the clipboard's file reference points into the cache.
+
+See also [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
+
+## Troubleshooting
+
+### Start with `cmd-v doctor`
+
+Copy an image, then run:
+
+```bash
+cmd-v doctor
+```
+
+Example output for a source install:
+
+```text
+cmd-v 0.1.2
+Executable: /Users/you/.local/bin/cmd-v
+Install path: /Users/you/.local/bin/cmd-v
+LaunchAgent: /Users/you/Library/LaunchAgents/io.github.serkanemir.cmdv.plist
+Cache: /Users/you/Library/Caches/cmd-v/ClipboardImages
+Pasteboard change count: 1234
+Clipboard: file reference present
+```
+
+`Install path` always shows the source install location. On Homebrew installs, `Executable` points into the Homebrew prefix instead.
+
+The last line tells you where things stand:
+
+| `Clipboard:` line          | Meaning                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `file reference present`   | cmd-v has prepared the image, or you copied a file in Finder. `Cmd+V` in Finder should work.              |
+| `image present`            | An image is on the clipboard but was not converted. cmd-v is not running, or the conversion failed. Check the status and the log. |
+| `no image`                 | There is nothing to paste. Copy a screenshot to the clipboard with `Ctrl+Cmd+Shift+4`.                    |
+
+### Finder `Cmd+V` does nothing
+
+1. Check the service with `cmd-v status`. A running service reports `state = running`. If `launchctl` cannot find the service, start it with `brew services start cmd-v` or `cmd-v start`.
+2. Copy the image again and run `cmd-v doctor`, as above.
+3. Read the log. All messages, including informational ones, go to `cmd-v.err.log`:
+
+   ```bash
+   # Source install
+   tail -f ~/Library/Logs/cmd-v/cmd-v.err.log
+
+   # Homebrew install
+   tail -f "$(brew --prefix)/var/log/cmd-v.err.log"
+   ```
+
+   A successful conversion logs a line such as `info: Prepared Finder paste for cmd-v 2026-05-14 at 14.03.22.png`.
+
+4. To watch it live, stop the service and run cmd-v in the foreground:
+
+   ```bash
+   cmd-v stop          # or: brew services stop cmd-v
+   cmd-v run
+   ```
+
+### Messages you may see in the log
+
+| Message                                                                        | What it means                                                                 |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `Clipboard image is too large to cache safely (… bytes, limit 104857600 bytes).` | The PNG would be larger than 100 MB, so it was not written. Use a smaller image. |
+| `Could not convert the clipboard image to PNG.`                                | AppKit could not decode the clipboard image.                                  |
+| `Could not write the Finder-compatible file reference back to the clipboard.`  | Writing to the clipboard failed. Copy the image again.                        |
+
+### macOS blocks cmd-v from opening
+
+Release binaries are not yet signed or notarized. Signing is planned for `v0.2.0`; see [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
+Homebrew and source installs are normally not affected. If you downloaded the release tarball from GitHub in a browser and macOS refuses to run the binary, remove the download quarantine flag:
+
+```bash
+xattr -d com.apple.quarantine ./cmd-v
+```
+
+### `cmd-v: command not found` after a source install
+
+`~/.local/bin` is not in your `PATH`. Either run `~/.local/bin/cmd-v`, or add this line to `~/.zshrc` and open a new terminal:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
 
 ## Uninstall
 
@@ -168,6 +261,40 @@ or from the repo:
 ./scripts/uninstall.sh
 ```
 
+`cmd-v uninstall` only removes source installs from `~/.local/bin/cmd-v`. If you installed with Homebrew, use `brew uninstall` so that Homebrew can remove the files it owns.
+
+Neither method deletes the image cache or the logs. To remove them too:
+
+```bash
+rm -rf ~/Library/Caches/cmd-v ~/Library/Logs/cmd-v
+rm -f "$(brew --prefix)"/var/log/cmd-v.*.log   # Homebrew installs only
+```
+
+## Development
+
+```bash
+swift build
+swift test
+swift run cmd-v run
+swift run cmd-v convert
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project principles and what a pull request should include.
+
+## Documentation
+
+| Document                                                     | Covers                                                                     |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                 | Runtime model, the pasteboard flow step by step, storage                   |
+| [PRIVACY.md](PRIVACY.md)                                     | What cmd-v stores and what it never does                                   |
+| [SECURITY.md](SECURITY.md)                                   | Supported versions and how to report a vulnerability                       |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)                 | Protected data, controls, and residual risks                               |
+| [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)           | The internal pre-release security review and its findings                  |
+| [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)                 | Homebrew tap, release process, and the signing plan                        |
+| [docs/PUBLIC_RELEASE_CHECKLIST.md](docs/PUBLIC_RELEASE_CHECKLIST.md) | Maintainer checklist before each release                           |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                           | Development setup and project principles                                   |
+| [CHANGELOG.md](CHANGELOG.md)                                 | Release history                                                            |
+
 ## License
 
-MIT
+[MIT](LICENSE)

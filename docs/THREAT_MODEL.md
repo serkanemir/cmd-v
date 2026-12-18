@@ -28,13 +28,15 @@ cmd-v does not try to protect against malware already running as the same macOS 
 - Rejects generated PNG payloads above 100 MB
 - Checks pasteboard change count before rewriting the clipboard
 - Removes generated cache files if the clipboard changes during conversion
-- Prunes old generated PNGs
+- Prunes generated PNGs after each conversion: older than 24 hours are deleted, and at most 25 are kept
 
 ## Residual Risks
 
 - Clipboard images are materialized to disk so Finder can paste them as files.
 - Other apps may observe the rewritten pasteboard after cmd-v prepares it.
 - Very sensitive screenshots should be treated like any other local file once pasted into Finder.
+- Pruning only runs when a new image is converted, so cached PNGs can outlive the 24-hour window if no new image is copied.
+- Uninstalling does not delete the cache directory. Users must remove `~/Library/Caches/cmd-v` themselves.
 
 ## Public Release Requirements
 
